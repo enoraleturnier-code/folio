@@ -1,5 +1,5 @@
 import { CircleAlert, Loader2, Send } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Alert } from "@/components/Alert";
@@ -25,6 +25,15 @@ const FIELD_INPUT_IDS: Record<FieldKey, string> = {
   message: "cf-message",
 };
 
+/**
+ * Anti-spam côté client (08/12) : un humain met plus de 3 s à remplir nom +
+ * e-mail + message. En dessous, ou si le champ piège `website` est rempli,
+ * on affiche le succès sans rien envoyer (le bot ne sait pas qu'il a été
+ * filtré). Complément du trigger `contacts_flag_link_spam` côté base, qui
+ * reste la vraie protection puisqu'un bot peut poster directement sur l'API.
+ */
+const MIN_FILL_MS = 3000;
+
 function fieldErrorMessage(key: FieldKey, value: string): string | null {
   if (!value.trim()) return `Le champ ${FIELD_LABELS[key]} est obligatoire.`;
   if (key === "email" && !EMAIL_RULE.test(value)) return "Le format de l'email n'est pas valide.";
@@ -37,6 +46,10 @@ export function ContactForm() {
   const [submitting, setSubmitting] = useState(false);
   const [succeeded, setSucceeded] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Champ piège : invisible et hors tabulation, seul un bot le remplit.
+  const [honeypot, setHoneypot] = useState("");
+  // Instant du montage (ou du dernier envoi) pour mesurer le temps de remplissage.
+  const startedAtRef = useRef(Date.now());
 
   const errors: Partial<Record<FieldKey, string>> = {};
   (["name", "email", "message"] as FieldKey[]).forEach((key) => {
@@ -85,6 +98,16 @@ export function ContactForm() {
     }
     if (rgpdMissing || submitting) return;
 
+    const looksLikeBot = honeypot.trim() !== "" || Date.now() - startedAtRef.current < MIN_FILL_MS;
+    if (looksLikeBot) {
+      setForm({ name: "", email: "", message: "", rgpd: false });
+      setHoneypot("");
+      setSubmitAttempted(false);
+      setSucceeded(true);
+      startedAtRef.current = Date.now();
+      return;
+    }
+
     setSubmitting(true);
     try {
       await submitContact({
@@ -95,6 +118,7 @@ export function ContactForm() {
       setForm({ name: "", email: "", message: "", rgpd: false });
       setSubmitAttempted(false);
       setSucceeded(true);
+      startedAtRef.current = Date.now();
     } catch {
       setSubmitError("Le message n'a pas pu être envoyé. Réessaie dans un instant.");
     } finally {
@@ -142,6 +166,19 @@ export function ContactForm() {
       )}
 
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        {/* Champ piège anti-bot : hors écran (pas display:none, que certains bots ignorent), masqué aux lecteurs d'écran et à la tabulation. */}
+        <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
+          <label htmlFor="cf-website">Site web</label>
+          <input
+            id="cf-website"
+            name="website"
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            value={honeypot}
+            onChange={(e) => setHoneypot(e.target.value)}
+          />
+        </div>
         <div>
           <label htmlFor="cf-name" className={labelCls}>
             Nom
