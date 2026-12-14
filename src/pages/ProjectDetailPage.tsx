@@ -112,11 +112,15 @@ function ProjectGallery({
             totalCols,
             gapPx,
           );
+          // Écrans mobiles détourés (PNG à coins transparents) : pas de fond blanc,
+          // qui réapparaîtrait dans les coins arrondis, ni de recadrage du cadre.
+          const isPortrait = img.size_variant === "small" || img.size_variant === "tall";
           return (
             <div
               key={img.id}
               className={cn(
-                "relative overflow-hidden bg-white",
+                "relative overflow-hidden",
+                !isPortrait && "bg-white",
                 SIZE_VARIANT_COL_CLASS[img.size_variant],
               )}
               style={{ gridRow: `span ${rowSpan}` }}
@@ -132,7 +136,10 @@ function ProjectGallery({
                     prev[img.id] === ratio ? prev : { ...prev, [img.id]: ratio },
                   );
                 }}
-                className="absolute inset-0 h-full w-full object-cover"
+                className={cn(
+                  "absolute inset-0 h-full w-full",
+                  isPortrait ? "object-contain" : "object-cover",
+                )}
               />
               {img.caption && (
                 <p className="absolute bottom-0 right-0 max-w-[80%] bg-surface-container-lowest/75 px-3 py-1.5 text-xs text-white">
